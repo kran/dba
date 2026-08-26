@@ -437,38 +437,37 @@ func (d *SQL) FetchMaps() ([]map[string]any, error) {
 	return ms, rows.Err()
 }
 
-// FetchOne scans a single row and returns it by value.
-// 严格 0..1: 无行 → (零值, false, nil); 多于一行 → 报错 (多取一行检测,
+// FetchOne scans a single row and returns a pointer to it.
+// 严格 0..1: 无行 → (nil, nil); 多于一行 → 报错 (多取一行检测,
 // 抓住漏写 LIMIT 1 的 bug)。需要“随便取一行”时在 SQL 里显式写 LIMIT 1。
-func (d *SQL) FetchOne[T any]() (T, bool, error) {
+//
+// 约定: T 传值类型 (FetchOne[User]() → *User, 指针形态由返回值天然获得)。
+// 传指针类型会得到 **T (双指针陷阱), 不要写 FetchOne[*User]()。
+func (d *SQL) FetchOne[T any]() (*T, error) {
 	rows, err := d.FetchRows()
 	if err != nil {
-		var zero T
-		return zero, false, err
+		return nil, err
 	}
 	defer rows.Close()
 	return fetchOneRows[T](rows)
 }
 
 // fetchOneRows 严格 0..1 的单行扫描 (FetchOne 主体)。
-func fetchOneRows[T any](rows *sqlx.Rows) (T, bool, error) {
+func fetchOneRows[T any](rows *sqlx.Rows) (*T, error) {
 	var v T
 	if !rows.Next() {
-		var zero T
 		if err := rows.Err(); err != nil {
-			return zero, false, err
+			return nil, err
 		}
-		return zero, false, nil
+		return nil, nil
 	}
 	if err := scanRow(rows, &v); err != nil {
-		var zero T
-		return zero, false, err
+		return nil, err
 	}
 	if rows.Next() {
-		var zero T
-		return zero, false, fmt.Errorf("dba: fetch one: query returned more than one row")
+		return nil, fmt.Errorf("dba: fetch one: query returned more than one row")
 	}
-	return v, true, rows.Err()
+	return &v, rows.Err()
 }
 
 // Iter returns a lazy iterator over the rows (struct/basic types, sqlx
@@ -563,29 +562,26 @@ func isScannableForScan(t reflect.Type) bool {
 }
 
 // FetchOneMap scans a single row into a map — for queries whose columns are
-// not known at compile time. 与 FetchOne 同契约: 严格 0..1, 多于一行报错。
-// found=false (nil map) when no row matches.
-func (d *SQL) FetchOneMap() (map[string]any, bool, error) {
+// not known at compile time. 与 FetchOne 同契约: 严格 0..1, 多于一行报错;
+// 无行 → (nil, nil)。
+func (d *SQL) FetchOneMap() (map[string]any, error) {
 	rows, err := d.FetchRows()
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	defer rows.Close()
 
 	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return nil, false, err
-		}
-		return nil, false, nil
+		return nil, rows.Err()
 	}
 	m := make(map[string]any)
 	if err := rows.MapScan(m); err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	if rows.Next() {
-		return nil, false, fmt.Errorf("dba: fetch one map: query returned more than one row")
+		return nil, fmt.Errorf("dba: fetch one map: query returned more than one row")
 	}
-	return m, true, nil
+	return m, nil
 }
 
 // Exec builds and executes a non-query statement.

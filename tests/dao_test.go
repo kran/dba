@@ -2,8 +2,9 @@ package dba_test
 
 import (
 	"errors"
-	"github.com/kran/dba"
 	"testing"
+
+	"github.com/kran/dba"
 )
 
 type Item struct {
@@ -37,7 +38,7 @@ func TestDao_Create(t *testing.T) {
 		t.Errorf("expected id 1, got %d", id)
 	}
 
-	item, _, _ := dao.GetByID(id)
+	item, _ := dao.FetchByPK(id)
 	if item.Name != "foo" || item.Val != 10 {
 		t.Errorf("got %+v", item)
 	}
@@ -59,11 +60,11 @@ func TestDao_Get(t *testing.T) {
 	dao.Create(Item{Name: "alice", Val: 1})
 	dao.Create(Item{Name: "bob", Val: 2})
 
-	item, ok, err := dao.FetchOne("name = #{1}", "bob")
+	item, err := dao.FetchOne("name = #{1}", "bob")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !ok {
+	if item == nil {
 		t.Fatal("expected found")
 	}
 	if item.Name != "bob" || item.Val != 2 {
@@ -74,24 +75,24 @@ func TestDao_Get(t *testing.T) {
 func TestDao_Get_NotFound(t *testing.T) {
 	dao, _ := setupDao(t)
 
-	item, ok, err := dao.FetchOne("name = #{1}", "nobody")
+	item, err := dao.FetchOne("name = #{1}", "nobody")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok {
+	if item != nil {
 		t.Errorf("expected not found, got %+v", item)
 	}
 }
 
-func TestDao_GetByID(t *testing.T) {
+func TestDao_FetchByPK(t *testing.T) {
 	dao, _ := setupDao(t)
 	dao.Create(Item{Name: "alice", Val: 42})
 
-	item, ok, err := dao.GetByID(1)
+	item, err := dao.FetchByPK(1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !ok {
+	if item == nil {
 		t.Fatal("expected found")
 	}
 	if item.Name != "alice" {
@@ -99,14 +100,14 @@ func TestDao_GetByID(t *testing.T) {
 	}
 }
 
-func TestDao_GetByID_NotFound(t *testing.T) {
+func TestDao_FetchByPK_NotFound(t *testing.T) {
 	dao, _ := setupDao(t)
 
-	item, ok, err := dao.GetByID(999)
+	item, err := dao.FetchByPK(999)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok {
+	if item != nil {
 		t.Errorf("expected not found, got %+v", item)
 	}
 }
@@ -152,7 +153,7 @@ func TestDao_Update(t *testing.T) {
 		t.Errorf("expected 1 affected, got %d", affected)
 	}
 
-	item, _, _ := dao.GetByID(1)
+	item, _ := dao.FetchByPK(1)
 	if item.Val != 99 {
 		t.Errorf("expected 99, got %d", item.Val)
 	}
@@ -303,11 +304,11 @@ func TestDao_CustomPrimaryKey(t *testing.T) {
 	dao.RawCreate(Config{Key: "theme", Val: "dark"}).Exec()
 	dao.RawCreate(Config{Key: "lang", Val: "zh"}).Exec()
 
-	cfg, ok, err := dao.GetByID("theme")
+	cfg, err := dao.FetchByPK("theme")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !ok {
+	if cfg == nil {
 		t.Fatal("expected found")
 	}
 	if cfg.Val != "dark" {
@@ -371,7 +372,7 @@ func TestDao_Hook_OnCreate_ModifiesField(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	item, _, _ := dao.GetByID(id)
+	item, _ := dao.FetchByPK(id)
 	if item.Name != "hook_alice" {
 		t.Errorf("expected hook_alice, got %q", item.Name)
 	}
@@ -383,7 +384,7 @@ func TestDao_Hook_OnCreate_Pointer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	item, _, _ := dao.GetByID(id)
+	item, _ := dao.FetchByPK(id)
 	if item.Name != "hook_bob" {
 		t.Errorf("expected hook_bob, got %q", item.Name)
 	}
@@ -403,7 +404,7 @@ func TestDao_Hook_OnCreate_Map_SkipsHook(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	item, _, _ := dao.GetByID(id)
+	item, _ := dao.FetchByPK(id)
 	if item.Name != "raw" {
 		t.Errorf("expected raw (no hook), got %q", item.Name)
 	}
@@ -430,7 +431,7 @@ func TestDao_Hook_OnUpdate_Map_SkipsHook(t *testing.T) {
 	if affected != 1 {
 		t.Errorf("expected 1 affected, got %d", affected)
 	}
-	item, _, _ := dao.GetByID(1)
+	item, _ := dao.FetchByPK(1)
 	if item.Val != -1 {
 		t.Errorf("expected -1 (no hook), got %d", item.Val)
 	}
@@ -443,7 +444,7 @@ func TestDao_Hook_CreateRaw_ModifiesField(t *testing.T) {
 		t.Fatal(err)
 	}
 	id, _ := result.LastInsertId()
-	item, _, _ := dao.GetByID(id)
+	item, _ := dao.FetchByPK(id)
 	if item.Name != "hook_raw" {
 		t.Errorf("expected hook_raw, got %q", item.Name)
 	}
@@ -463,11 +464,11 @@ func TestDao_Q_CustomQuery(t *testing.T) {
 	dao.Create(Item{Name: "b", Val: 20})
 
 	// 使用 SQL() 构建自定义查询
-	sum, _, err := dao.SQL().Add("SELECT SUM(val) FROM items").FetchOne[int64]()
+	sum, err := dao.SQL().Add("SELECT SUM(val) FROM items").FetchOne[int64]()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sum != 30 {
+	if *sum != 30 {
 		t.Errorf("expected 30, got %d", sum)
 	}
 }

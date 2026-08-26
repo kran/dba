@@ -32,9 +32,9 @@ func setupFetch(t *testing.T) *dba.SQL {
 func TestFetchOne_Found(t *testing.T) {
 	q := setupFetch(t)
 
-	item, found, err := q.Add("SELECT * FROM fe_items WHERE id = #{1}", 3).FetchOne[fetchItem]()
-	if err != nil || !found {
-		t.Fatalf("found=%v err=%v", found, err)
+	item, err := q.Add("SELECT * FROM fe_items WHERE id = #{1}", 3).FetchOne[fetchItem]()
+	if err != nil || item == nil {
+		t.Fatalf("found=%v err=%v", item == nil, err)
 	}
 	if item.Tag != "c" {
 		t.Errorf("expected c, got %q", item.Tag)
@@ -44,19 +44,16 @@ func TestFetchOne_Found(t *testing.T) {
 func TestFetchOne_NotFound(t *testing.T) {
 	q := setupFetch(t)
 
-	item, found, err := q.Add("SELECT * FROM fe_items WHERE id = #{1}", 999).FetchOne[fetchItem]()
-	if err != nil || found {
-		t.Fatalf("expected not found, found=%v err=%v", found, err)
-	}
-	if item.ID != 0 {
-		t.Errorf("expected zero value, got %+v", item)
+	item, err := q.Add("SELECT * FROM fe_items WHERE id = #{1}", 999).FetchOne[fetchItem]()
+	if err != nil || item != nil {
+		t.Fatalf("expected not found, item=%v err=%v", item, err)
 	}
 }
 
 func TestFetchOne_TooManyRows(t *testing.T) {
 	q := setupFetch(t)
 
-	_, _, err := q.Add("SELECT * FROM fe_items").FetchOne[fetchItem]()
+	_, err := q.Add("SELECT * FROM fe_items").FetchOne[fetchItem]()
 	if err == nil || !strings.Contains(err.Error(), "more than one row") {
 		t.Fatalf("expected too-many-rows error, got %v", err)
 	}
@@ -66,9 +63,9 @@ func TestFetchOne_TooManyRows(t *testing.T) {
 func TestFetchOne_LimitOne(t *testing.T) {
 	q := setupFetch(t)
 
-	item, found, err := q.Add("SELECT * FROM fe_items ORDER BY id LIMIT 1").FetchOne[fetchItem]()
-	if err != nil || !found {
-		t.Fatalf("found=%v err=%v", found, err)
+	item, err := q.Add("SELECT * FROM fe_items ORDER BY id LIMIT 1").FetchOne[fetchItem]()
+	if err != nil || item == nil {
+		t.Fatalf("found=%v err=%v", item == nil, err)
 	}
 	if item.ID != 1 {
 		t.Errorf("expected first row, got %+v", item)
@@ -101,9 +98,9 @@ func TestFetchList_ScalarType(t *testing.T) {
 func TestFetchOne_ScalarType(t *testing.T) {
 	q := setupFetch(t)
 
-	count, found, err := q.Add("SELECT COUNT(1) FROM fe_items").FetchOne[int]()
-	if err != nil || !found || count != 5 {
-		t.Fatalf("count=%d found=%v err=%v", count, found, err)
+	count, err := q.Add("SELECT COUNT(1) FROM fe_items").FetchOne[int]()
+	if err != nil || count == nil || *count != 5 {
+		t.Fatalf("count=%v err=%v", count, err)
 	}
 }
 

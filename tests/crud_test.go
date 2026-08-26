@@ -5,8 +5,9 @@ import (
 	"encoding/json"
 	"reflect"
 
-	"github.com/kran/dba"
 	"testing"
+
+	"github.com/kran/dba"
 )
 
 type testUser struct {
@@ -592,11 +593,11 @@ func TestVal_Int(t *testing.T) {
 	db.Exec("INSERT INTO items VALUES (1, 10)")
 	db.Exec("INSERT INTO items VALUES (2, 20)")
 
-	count, _, err := q.Add("SELECT COUNT(1) FROM items").FetchOne[int]()
+	count, err := q.Add("SELECT COUNT(1) FROM items").FetchOne[int]()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if count != 2 {
+	if *count != 2 {
 		t.Errorf("expected 2, got %d", count)
 	}
 }
@@ -606,12 +607,12 @@ func TestVal_String(t *testing.T) {
 	db.Exec("CREATE TABLE items (id INTEGER PRIMARY KEY, name text)")
 	db.Exec("INSERT INTO items VALUES (1, 'hello')")
 
-	name, _, err := q.Add("SELECT name FROM items WHERE id = #{1}", 1).FetchOne[string]()
+	name, err := q.Add("SELECT name FROM items WHERE id = #{1}", 1).FetchOne[string]()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if name != "hello" {
-		t.Errorf("expected hello, got %q", name)
+	if *name != "hello" {
+		t.Errorf("expected hello, got %q", *name)
 	}
 }
 

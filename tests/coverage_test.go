@@ -128,7 +128,7 @@ func TestCov_DAOWithCtxTable(t *testing.T) {
 	db.Exec("CREATE TABLE cov_ctx (id INTEGER PRIMARY KEY)")
 	dao := dba.NewDao[covUser](q, "cov_ctx")
 	dao2 := dao.WithCtx(t.Context()).Table("cov_ctx")
-	if _, _, err := dao2.GetByID(1); err != nil {
+	if _, err := dao2.FetchByPK(1); err != nil {
 		t.Fatal(err) // 不存在 → (零值, false, nil) 不报错
 	}
 }
@@ -159,14 +159,14 @@ func TestCov_FetchMapsOneMap(t *testing.T) {
 		t.Fatalf("FetchMaps: %d rows", len(ms))
 	}
 	// FetchOneMap: 单行 map
-	m, found, err := q.Add("SELECT * FROM cov_map WHERE id = #{1}", 1).FetchOneMap()
-	if err != nil || !found {
-		t.Fatalf("FetchOneMap: found=%v err=%v", found, err)
+	m, err := q.Add("SELECT * FROM cov_map WHERE id = #{1}", 1).FetchOneMap()
+	if err != nil || m == nil {
+		t.Fatalf("FetchOneMap: m=%v err=%v", m, err)
 	}
 	// FetchOneMap 未找到
-	m, found, err = q.Add("SELECT * FROM cov_map WHERE id = #{1}", 99).FetchOneMap()
-	if err != nil || found || m != nil {
-		t.Fatalf("FetchOneMap missing: found=%v m=%v err=%v", found, m, err)
+	m, err = q.Add("SELECT * FROM cov_map WHERE id = #{1}", 99).FetchOneMap()
+	if err != nil || m != nil {
+		t.Fatalf("FetchOneMap missing: m=%v err=%v", m, err)
 	}
 }
 
@@ -270,7 +270,7 @@ func TestCov_ListGetExecErrors(t *testing.T) {
 		t.Fatal("list on missing table should error")
 	}
 	// Get 执行错误
-	if _, _, err := q.Add("SELECT * FROM cov_missing_tbl").FetchOne[covUser](); err == nil {
+	if _, err := q.Add("SELECT * FROM cov_missing_tbl").FetchOne[covUser](); err == nil {
 		t.Fatal("get on missing table should error")
 	}
 	// Rows 执行错误

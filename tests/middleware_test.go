@@ -27,7 +27,7 @@ func TestSetLogger_Logging(t *testing.T) {
 		captured.err = err
 	})
 
-	val, _, err := logged.Add("SELECT val FROM mw_test WHERE id = #{1}", 1).FetchOne[string]()
+	val, err := logged.Add("SELECT val FROM mw_test WHERE id = #{1}", 1).FetchOne[string]()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,8 +35,8 @@ func TestSetLogger_Logging(t *testing.T) {
 	if captured.query == "" {
 		t.Error("logger not called")
 	}
-	if val != "hello" {
-		t.Errorf("expected hello, got %q", val)
+	if *val != "hello" {
+		t.Errorf("expected hello, got %q", *val)
 	}
 	if captured.err != nil {
 		t.Errorf("unexpected error: %v", captured.err)
@@ -51,7 +51,7 @@ func TestSetLogger_ErrorStillFires(t *testing.T) {
 		lastErr = err
 	})
 
-	_, _, err := logged.Add("SELECT 1 FROM nonexistent_table").FetchOne[int]()
+	_, err := logged.Add("SELECT 1 FROM nonexistent_table").FetchOne[int]()
 	if lastErr == nil {
 		t.Error("logger should fire with error")
 	}
@@ -71,7 +71,7 @@ func TestSetLogger_Immutable(t *testing.T) {
 	})
 
 	// 原始 q 不受影响
-	_, _, err := q.Add("SELECT COUNT(1) FROM mw_test4").FetchOne[int]()
+	_, err := q.Add("SELECT COUNT(1) FROM mw_test4").FetchOne[int]()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestSetLogger_Immutable(t *testing.T) {
 	}
 
 	// withMW 才触发
-	_, _, err = withMW.Add("SELECT COUNT(1) FROM mw_test4").FetchOne[int]()
+	_, err = withMW.Add("SELECT COUNT(1) FROM mw_test4").FetchOne[int]()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,11 +144,11 @@ func TestLogHook_Debug(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
 	logged := q.SetLogger(dba.NewLogger(logger, 0, true))
-	count, _, err := logged.Add("SELECT COUNT(1) FROM log_test").FetchOne[int]()
+	count, err := logged.Add("SELECT COUNT(1) FROM log_test").FetchOne[int]()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if count != 1 {
+	if *count != 1 {
 		t.Errorf("expected 1, got %d", count)
 	}
 
@@ -173,7 +173,7 @@ func TestLogHook_SlowQuery(t *testing.T) {
 
 	// 1ns 阈值，任何查询都算慢
 	logged := q.SetLogger(dba.NewLogger(logger, 1*time.Nanosecond, true))
-	_, _, err := logged.Add("SELECT 1").FetchOne[int]()
+	_, err := logged.Add("SELECT 1").FetchOne[int]()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func TestLogHook_Error(t *testing.T) {
 
 	logged := q.SetLogger(dba.NewLogger(logger, 0, true))
 	// 查询不存在的表，触发错误
-	_, _, err := logged.Add("SELECT 1 FROM nonexistent_table").FetchOne[int]()
+	_, err := logged.Add("SELECT 1 FROM nonexistent_table").FetchOne[int]()
 	if err == nil {
 		t.Fatal("query on nonexistent table should error")
 	}

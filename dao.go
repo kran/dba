@@ -111,8 +111,11 @@ func (d *Dao[T]) Create(data any) (int64, error) {
 
 	driver := d.q.driverName
 	if driver == "postgres" || driver == "pgx" || driver == "pq" {
-		pk, _, err := d.q.Insert(d.table, data).Add("RETURNING " + d.quotedPK).FetchOne[int64]()
-		return pk, err
+		pk, err := d.q.Insert(d.table, data).Add("RETURNING " + d.quotedPK).FetchOne[int64]()
+		if err != nil {
+			return 0, err
+		}
+		return *pk, nil
 	}
 
 	result, err := d.q.Insert(d.table, data).Exec()
@@ -187,19 +190,19 @@ func (d *Dao[T]) Delete(where string, args ...any) (int64, error) {
 	return execRowsAffected(d.q.Delete(d.table, where, args...))
 }
 
-// GetByID fetches a single record by primary key.
+// FetchByPK fetches a single record by primary key.
 // 主键唯一, 内部走严格 FetchOne (>1 行即数据异常, 会报错)。
-// 未找到时返回 (零值, false, nil) —— “无结果”是正常业务结果而非错误
-// (不返回 sql.ErrNoRows); 调用方必须先判 ok 再使用返回的实体。
-func (d *Dao[T]) GetByID(id any) (T, bool, error) {
+// 未找到时返回 (nil, nil) —— “无结果”是正常业务结果而非错误
+// (不返回 sql.ErrNoRows); 调用方必须先判 nil 再解引用。
+func (d *Dao[T]) FetchByPK(id any) (*T, error) {
 	return d.q.Add("SELECT * FROM "+d.quotedTbl+" WHERE "+d.quotedPK+" = #{1}", id).FetchOne[T]()
 }
 
 // FetchOne fetches a single record by condition (严格 0..1: 多于一行报错)。
-// 未找到时返回 (零值, false, nil) —— “无结果”是正常业务结果而非错误
-// (不返回 sql.ErrNoRows); 调用方必须先判 ok 再使用返回的实体。
+// 未找到时返回 (nil, nil) —— “无结果”是正常业务结果而非错误
+// (不返回 sql.ErrNoRows); 调用方必须先判 nil 再解引用。
 // 条件不保证唯一时请用 FetchList。
-func (d *Dao[T]) FetchOne(where string, args ...any) (T, bool, error) {
+func (d *Dao[T]) FetchOne(where string, args ...any) (*T, error) {
 	return d.q.Add("SELECT * FROM "+d.quotedTbl+" WHERE "+where, args...).FetchOne[T]()
 }
 
@@ -215,14 +218,20 @@ func (d *Dao[T]) FetchAll() ([]T, error) {
 
 // Count returns the number of matching records.
 func (d *Dao[T]) Count(where string, args ...any) (int64, error) {
-	count, _, err := d.q.Add("SELECT COUNT(1) FROM "+d.quotedTbl+" WHERE "+where, args...).FetchOne[int64]()
-	return count, err
+	count, err := d.q.Add("SELECT COUNT(1) FROM "+d.quotedTbl+" WHERE "+where, args...).FetchOne[int64]()
+	if err != nil {
+		return 0, err
+	}
+	return *count, nil
 }
 
 // CountAll returns the total number of records in the table.
 func (d *Dao[T]) CountAll() (int64, error) {
-	count, _, err := d.q.Add("SELECT COUNT(1) FROM " + d.quotedTbl).FetchOne[int64]()
-	return count, err
+	count, err := d.q.Add("SELECT COUNT(1) FROM " + d.quotedTbl).FetchOne[int64]()
+	if err != nil {
+		return 0, err
+	}
+	return *count, nil
 }
 
 // Exists returns true if at least one matching record exists.

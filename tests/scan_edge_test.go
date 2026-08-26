@@ -18,12 +18,14 @@ func TestScanEdge_PointerT(t *testing.T) {
 	db.Exec(`CREATE TABLE se (id INTEGER PRIMARY KEY, tag TEXT)`)
 	db.Exec(`INSERT INTO se VALUES (1, 'a'), (2, 'b')`)
 
-	// FetchOne[*T]: StructScan 收到 **T, 需全层级解引用 + 内层分配
-	u, found, err := q.Add("SELECT * FROM se WHERE id = #{1}", 1).FetchOne[*fetchItem]()
-	if err != nil || !found {
-		t.Fatalf("FetchOne[*T] found=%v err=%v", found, err)
+	// 陷阱钉住: FetchOne[T] 的 T 传指针类型时返回 **T (双指针)。
+	// 正确用法是 T 传值类型 (FetchOne[fetchItem]() → *fetchItem);
+	// 此用例只钉住“能跑但双重解引用”的行为, 防止未来静默变化。
+	u, err := q.Add("SELECT * FROM se WHERE id = #{1}", 1).FetchOne[*fetchItem]()
+	if err != nil || u == nil {
+		t.Fatalf("FetchOne[*T] found=%v err=%v", u != nil, err)
 	}
-	if u.Tag != "a" {
+	if (*u).Tag != "a" {
 		t.Errorf("got %+v", u)
 	}
 
@@ -44,10 +46,10 @@ func TestScanEdge_PointerT(t *testing.T) {
 		break
 	}
 
-	// FetchOne[*int] 标量指针链: 由 driver convertAssign 分配
-	n, found, err := q.Add("SELECT id FROM se WHERE id = #{1}", 2).FetchOne[*int]()
-	if err != nil || !found || n == nil || *n != 2 {
-		t.Fatalf("FetchOne[*int] n=%v found=%v err=%v", n, found, err)
+	// 标量指针链: 同上, T=*int 返回 **int (陷阱形态); 正常请用 FetchOne[int]()
+	n, err := q.Add("SELECT id FROM se WHERE id = #{1}", 2).FetchOne[*int]()
+	if err != nil || n == nil || **n != 2 {
+		t.Fatalf("FetchOne[*int] n=%v err=%v", n, err)
 	}
 }
 
@@ -57,9 +59,9 @@ func TestScanEdge_NullString(t *testing.T) {
 	db.Exec(`INSERT INTO se2 VALUES (NULL)`)
 
 	// Scanner 实现者 (*T 方法集) → Scan 路径
-	ns, found, err := q.Add("SELECT v FROM se2").FetchOne[sql.NullString]()
-	if err != nil || !found {
-		t.Fatalf("found=%v err=%v", found, err)
+	ns, err := q.Add("SELECT v FROM se2").FetchOne[sql.NullString]()
+	if err != nil || ns == nil {
+		t.Fatalf("found=%v err=%v", ns != nil, err)
 	}
 	if ns.Valid || ns.String != "" {
 		t.Errorf("expected invalid NULL, got %+v", ns)
@@ -72,14 +74,14 @@ func TestScanEdge_Time(t *testing.T) {
 	// time.Time: 无导出字段 struct → 必须走 Scan 路径。
 	// driver 层可能报转换错误 (modernc 默认不解析字符串为 time.Time),
 	// 但绝不能是 StructScan 的 "missing destination name" (那说明路由错了)。
-	tt, found, err := q.Add("SELECT '2024-01-01 00:00:00' AS t").FetchOne[time.Time]()
+	tt, err := q.Add("SELECT '2024-01-01 00:00:00' AS t").FetchOne[time.Time]()
 	if err != nil {
 		if strings.Contains(err.Error(), "missing destination name") {
 			t.Fatalf("routed to StructScan unexpectedly: %v", err)
 		}
 		return // driver 级转换错误: 路由正确
 	}
-	if !found || tt.Year() != 2024 {
+	if tt == nil || tt.Year() != 2024 {
 		t.Errorf("got %v", tt)
 	}
 }
@@ -92,7 +94,7 @@ func TestScanEdge_NoExportedFields(t *testing.T) {
 	type opaque struct{ x int }
 	// 无导出字段 struct → Scan 路径: 得到 driver 转换错误, 而非 StructScan 的
 	// missing destination name (那才是路由 bug)
-	_, _, err := q.Add("SELECT * FROM se3").FetchOne[opaque]()
+	_, err := q.Add("SELECT * FROM se3").FetchOne[opaque]()
 	if err == nil {
 		t.Fatal("expected scan conversion error for opaque struct")
 	}
@@ -107,8 +109,8 @@ func TestFetchOneMap_TooManyRows(t *testing.T) {
 	db.Exec(`INSERT INTO se4 VALUES (1), (2)`)
 
 	// 与 FetchOne 同契约: 严格 0..1
-	_, found, err := q.Add("SELECT * FROM se4").FetchOneMap()
+	m, err := q.Add("SELECT * FROM se4").FetchOneMap()
 	if err == nil || !strings.Contains(err.Error(), "more than one row") {
-		t.Fatalf("expected too-many-rows error, found=%v err=%v", found, err)
+		t.Fatalf("expected too-many-rows error, m=%v err=%v", m, err)
 	}
 }

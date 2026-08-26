@@ -227,21 +227,24 @@ Every result-taking method shares the `Fetch` verb (one prefix, full family
 visible via autocomplete):
 
 ```go
-// one row: strict 0..1 (0 rows → (zero, false, nil); more than one → error;
-// write LIMIT 1 to express "any row")
-u, found, err := q.FetchOne[User]()
+// one row: strict 0..1 (0 rows → (nil, nil); more than one → error;
+// write LIMIT 1 to express "any row"; T is the value type, the return is
+// naturally a pointer: FetchOne[User]() → *User)
+u, err := q.FetchOne[User]()
+if err != nil { return err }
+if u == nil { /* not found */ }
 // many rows (struct/basic types; single-column queries work too)
 items, err := q.FetchList[User]()
 // single value (a scalar is a degenerate one-row case)
-v, found, err := q.FetchOne[int64]()
+v, err := q.FetchOne[int64]()
 // page + count (requires the ${F} slot; standard clause by default,
 // LIMIT for mysql/sqlite, Pager() overridable)
 items, total, err := q.FetchPage[User](1, 20)
 // keyed: query-level IndexBy / GroupBy (duplicate keys error)
 m, err := q.FetchIndexed[int](func(u User) int { return u.ID })
 g, err := q.FetchGrouped[int](func(u User) int { return u.OrgID })
-// dynamic columns (unknown at compile time)
-m, found, err := q.FetchOneMap()
+// dynamic columns (unknown at compile time; no row → (nil, nil))
+m, err := q.FetchOneMap()
 ms, err := q.FetchMaps()
 // streaming: lazy iterator (break-safe; check err per row)
 for u, err := range q.Iter[User]() {
@@ -310,8 +313,8 @@ func (u *User) BeforeCreate() error {
 userDao := dba.NewDao[User](db, "users")          // default pk id, override with .PK("uid")
 
 id, err := userDao.Create(&u)                      // returns auto-increment/RETURNING pk
-u, ok, err  := userDao.GetByID(42)                 // not found → (zero, false, nil); check ok first
-u, ok, err  := userDao.FetchOne("email = #{1}", email) // strict 0..1, errors on multiple rows
+u, err  := userDao.FetchByPK(42)                  // not found → (nil, nil); check nil first
+u, err  := userDao.FetchOne("email = #{1}", email) // strict 0..1, errors on multiple rows
 list, err := userDao.FetchList("deleted = 0")
 n, err  := userDao.Update(dba.H{"name": "x"}, "id = #{1}", 42)
 n, err  := userDao.Delete("id = #{1}", 42)
@@ -322,9 +325,9 @@ n, err  := userDao.Batch(users)                    // bulk insert, returns affec
 
 Design points:
 
-**Not found is not an error.** `FetchOne`/`GetByID` return `(zero, false, nil)`
+**Not found is not an error.** `FetchOne`/`FetchByPK` return `(nil, nil)`
 when nothing matches — not `sql.ErrNoRows`. "No row" is a normal business
-outcome; callers check `ok`, no `errors.Is` everywhere. `FetchOne` is strict
+outcome; callers check nil, no `errors.Is` everywhere. `FetchOne` is strict
 0..1 (multiple rows error, so primary-key lookups self-check data integrity);
 use `FetchList` when the condition doesn't guarantee uniqueness.
 
@@ -333,7 +336,7 @@ a builder instead of executing, so complex needs (ON CONFLICT, RETURNING,
 extra conditions) keep building on top of the Dao:
 
 ```go
-err := userDao.RawCreate(&u).
+pk, err := userDao.RawCreate(&u).
     Add("ON CONFLICT (email) DO UPDATE SET name = EXCLUDED.name").
     Add("RETURNING " + "id").
     FetchOne[int64]()

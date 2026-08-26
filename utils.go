@@ -107,14 +107,17 @@ func (d *SQL) FetchPage[T any](page, size int) ([]T, int64, error) {
 	// clause"; mssql: "is invalid in the order by clause")。SQL Server 的
 	// OFFSET...FETCH 又强制数据查询带 ORDER BY —— 两者只能靠 ${order} 槽
 	// 同时满足: 数据查询保留, count 查询清空。
-	total, _, err := d.Var(F, "COUNT(1)").Var(O, "").FetchOne[int64]()
+	total, err := d.Var(F, "COUNT(1)").Var(O, "").FetchOne[int64]()
+	if err != nil {
+		return nil, 0, err
+	}
 	var items []T
-	if err != nil || total == 0 {
-		return items, total, err
+	if *total == 0 {
+		return items, *total, nil
 	}
 	offset := (page - 1) * size
 	items, err = d.Add(d.pager("#{1}", "#{2}"), size, offset).FetchList[T]()
-	return items, total, err
+	return items, *total, err
 }
 
 // IsOk returns true if v is non-nil, non-blank string, or non-empty

@@ -171,19 +171,22 @@ db.Var(dba.I, "IGNORE").Insert("users", u)   // INSERT IGNORE INTO ...
 取结果的方法统一以 `Fetch` 前缀 (单一动词, IDE 补全即可看到全家族):
 
 ```go
-// 单行: 严格 0..1 (0 行 → (零值,false,nil); 多于一行报错; "随便取一行"请写 LIMIT 1)
-u, found, err := q.FetchOne[User]()
+// 单行: 严格 0..1 (0 行 → (nil,nil); 多于一行报错; "随便取一行"请写 LIMIT 1;
+// T 传值类型, 返回值天然是指针: FetchOne[User]() → *User)
+u, err := q.FetchOne[User]()
+if err != nil { return err }
+if u == nil { /* 未找到 */ }
 // 多行 (struct/基本类型; 单列标量查询同样可用)
 items, err := q.FetchList[User]()
 // 单值 (标量就是单行的退化形态)
-v, found, err := q.FetchOne[int64]()
+v, err := q.FetchOne[int64]()
 // 分页 (需 ${F} 槽; 默认标准语法, mysql/sqlite 自动切 LIMIT, Pager() 可覆盖)
 items, total, err := q.FetchPage[User](1, 20)
 // 键控: 查询版 IndexBy / GroupBy (重复键报错)
 m, err := q.FetchIndexed[int](func(u User) int { return u.ID })
 g, err := q.FetchGrouped[int](func(u User) int { return u.OrgID })
-// 动态列 (列集编译期未知)
-m, found, err := q.FetchOneMap()
+// 动态列 (列集编译期未知; 无行 → (nil, nil))
+m, err := q.FetchOneMap()
 ms, err := q.FetchMaps()
 // 流式: 惰性迭代器 (break 安全; 每行判 err)
 for u, err := range q.Iter[User]() {
@@ -246,8 +249,8 @@ func (u *User) BeforeCreate() error {
 userDao := dba.NewDao[User](db, "users")          // 默认主键 id, 可 .PK("uid") 覆盖
 
 id, err := userDao.Create(&u)                      // 返回自增/RETURNING 主键
-u, ok, err  := userDao.GetByID(42)                 // 未找到 (零值,false,nil), 先判 ok
-u, ok, err  := userDao.FetchOne("email = #{1}", email) // 严格 0..1, 多于一行报错
+u, err  := userDao.FetchByPK(42)                  // 未找到 (nil,nil), 先判 nil
+u, err  := userDao.FetchOne("email = #{1}", email) // 严格 0..1, 多于一行报错
 list, err := userDao.FetchList("deleted = 0")
 n, err  := userDao.Update(dba.H{"name": "x"}, "id = #{1}", 42)
 n, err  := userDao.Delete("id = #{1}", 42)
@@ -258,12 +261,12 @@ n, err  := userDao.Batch(users)                    // 批量插入, 返回影响
 
 设计要点:
 
-**未找到不是错误。** `FetchOne`/`GetByID` 无结果返回 `(零值, false, nil)` 而非 `sql.ErrNoRows`——"没查到"是正常业务结果,调用方判 `ok` 即可,不必到处 `errors.Is`。`FetchOne` 是严格 0..1(多于一行报错,主键查询因此自检数据完整性);条件不保证唯一时用 `FetchList`。
+**未找到不是错误。** `FetchOne`/`FetchByPK` 无结果返回 `(nil, nil)` 而非 `sql.ErrNoRows`——"没查到"是正常业务结果,调用方判 nil 即可,不必到处 `errors.Is`。`FetchOne` 是严格 0..1(多于一行报错,主键查询因此自检数据完整性);条件不保证唯一时用 `FetchList`。
 
 **Raw 系列保留完整链式能力。** `RawCreate`/`RawSelect`/`RawBatch` 返回 builder 而非直接执行,复杂需求(ON CONFLICT、RETURNING、追加条件)在 Dao 之上继续拼:
 
 ```go
-err := userDao.RawCreate(&u).
+pk, err := userDao.RawCreate(&u).
     Add("ON CONFLICT (email) DO UPDATE SET name = EXCLUDED.name").
     Add("RETURNING " + "id").
     FetchOne[int64]()

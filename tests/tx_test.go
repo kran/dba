@@ -2,8 +2,9 @@ package dba_test
 
 import (
 	"errors"
-	"github.com/kran/dba"
 	"testing"
+
+	"github.com/kran/dba"
 )
 
 func setupItemsTable(t *testing.T, q *dba.SQL) {
@@ -16,11 +17,11 @@ func setupItemsTable(t *testing.T, q *dba.SQL) {
 
 func countItems(t *testing.T, q *dba.SQL) int {
 	t.Helper()
-	n, _, err := q.Add("SELECT COUNT(*) FROM items").FetchOne[int]()
+	n, err := q.Add("SELECT COUNT(*) FROM items").FetchOne[int]()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return n
+	return *n
 }
 
 func TestTransaction_Commit(t *testing.T) {
