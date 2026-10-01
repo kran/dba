@@ -174,6 +174,35 @@ func TestIter_BreakEarly(t *testing.T) {
 	}
 }
 
+// break 后连接必须已释放 (语言保证: seq 被恢复并跑完 defer)。
+// 实证: rows 未关闭时 sqlite 会锁表, DROP TABLE 会失败。
+func TestIter_BreakReleasesConnection(t *testing.T) {
+	q, db := newQ(t)
+	_, err := db.Exec(`CREATE TABLE iter_lock (id INTEGER PRIMARY KEY, tag TEXT)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 100; i++ {
+		if _, err := db.Exec(`INSERT INTO iter_lock VALUES (?, 'x')`, i); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for it, err := range q.Add("SELECT * FROM iter_lock ORDER BY id").Iter[fetchItem]() {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if it.ID == 2 {
+			break
+		}
+	}
+
+	// 若 rows 未关闭, 这里会得到 "database table is locked" 之类错误
+	if _, err := db.Exec(`DROP TABLE iter_lock`); err != nil {
+		t.Fatalf("connection not released after break: %v", err)
+	}
+}
+
 func TestIter_SQLError(t *testing.T) {
 	q, _ := newQ(t)
 
