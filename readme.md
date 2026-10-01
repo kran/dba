@@ -1,5 +1,11 @@
 # dba
 
+[![Go Reference](https://pkg.go.dev/badge/github.com/kran/dba.svg)](https://pkg.go.dev/github.com/kran/dba)
+[![CI](https://github.com/kran/dba/actions/workflows/ci.yml/badge.svg)](https://github.com/kran/dba/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/kran/dba/graph/badge.svg)](https://codecov.io/gh/kran/dba)
+[![Go Report Card](https://goreportcard.com/badge/github.com/kran/dba)](https://goreportcard.com/report/github.com/kran/dba)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+
 A SQL-respecting query builder for Go.
 
 dba does not translate SQL into method calls, nor hide it behind an object
@@ -436,3 +442,14 @@ through this mechanism too.
 ```go
 db = db.RegisterMacro('^', "upper")   // ^{1} ≡ #{1|upper}
 ```
+
+## Development
+
+```sh
+go test -race -coverpkg=./... -covermode=atomic -coverprofile=coverage.out ./...
+go tool cover -func=coverage.out | tail -1   # total coverage
+```
+
+`-coverpkg=./...` matters: the external test package in `./tests` exercises the
+root package, so per-package coverage alone under-reports it. Coverage is
+published to [Codecov](https://codecov.io/gh/kran/dba) by CI.

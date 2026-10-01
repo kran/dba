@@ -15,30 +15,38 @@ import (
 	"github.com/jmoiron/sqlx"
 )
 
-// F is the default field variable name used by Select and Page.
-// F 是 Select/Page 的列集槽位变量名。
+// F is the slot variable name for the column set, used by Select and Page.
 //
-// 契约:
-//   - Select 生成 "${F:*}" (默认 *), Page 用 Var(F, "COUNT(1)") 换计数。
-//   - 手写 SQL 接入 Page: 主链必须含 ${F:...} 或裸 ${F} (见 Page 的探测)。
-//   - 约定 F 槽在主链 (mainNodes); 藏在 varNode 里的 ${F} 不被 Page 识别。
+// Contract:
+//   - Select renders "${F:*}" (default *); FetchPage swaps it for
+//     Var(F, "COUNT(1)") to build the count query.
+//   - To feed hand-written SQL into FetchPage, the main chain must contain
+//     either ${F:...} or a bare ${F} (see its probe).
+//   - The F slot belongs on the main chain (mainNodes); a ${F} hidden inside a
+//     varNode is not recognised by FetchPage.
 const F = "F"
 
-// I 是 INSERT 修饰词槽位 (INSERT ${I:} INTO ...), 默认为空。
-// 存在理由: Insert 生成后, 链式 Add 只能追加尾部 (ON DUPLICATE KEY /
-// RETURNING / ON CONFLICT 天然可达), 唯独 INSERT 与 INTO 之间是死角,
-// 此槽是唯一通气孔:
+// I is the slot variable name for an INSERT modifier
+// (INSERT ${I:} INTO ...), empty by default.
+//
+// Rationale: once Insert has generated a statement, chained Add calls can only
+// append at the end — which is where ON DUPLICATE KEY / RETURNING / ON CONFLICT
+// naturally belong. The gap between INSERT and INTO is the one dead spot, and
+// this slot is the only vent for it:
 //
 //	db.Var(I, "IGNORE").Insert("users", u)  // INSERT IGNORE INTO ...
 const I = "I"
 
-// O 是排序槽位变量名。FetchPage 发两条查询, 对 ORDER BY 的要求恰好相反:
+// O is the slot variable name for ORDER BY. FetchPage issues two queries whose
+// ORDER BY requirements are exact opposites:
 //
-//	data 查询: 保留 (SQL Server 的 OFFSET...FETCH 强制 ORDER BY)
-//	count 查询: 清空 (聚合查询带 ORDER BY 源列在 PG/mssql 是硬错误)
+//	data query:  keep it (SQL Server's OFFSET...FETCH requires ORDER BY)
+//	count query: clear it (an aggregate carrying the ORDER BY source column
+//	             is a hard error on PG/mssql)
 //
-// 因此接入 FetchPage 的查询应把 ORDER BY 写成 ${order:...} 而非裸文本
-// (变量名是字面匹配, 槽名 "order" 与 const 值一致):
+// Queries meant for FetchPage should therefore write ORDER BY as ${order:...}
+// rather than bare text (variable names are matched literally, so the slot name
+// "order" equals the const value):
 //
 //	q.Add("SELECT ... WHERE x ${order:ORDER BY id DESC}")
 const O = "order"
@@ -47,13 +55,15 @@ const O = "order"
 type H = map[string]any
 
 // Expr creates a Node fragment; passed as an argument it is inlined into
-// the SQL (参数即子树) instead of bound as a placeholder.
+// the SQL ("arguments as subtrees") instead of bound as a placeholder.
 func Expr(sql string, args ...any) Node {
 	return Node{Text: sql, Args: args}
 }
 
-// LogFunc SQL 执行日志回调: 每次执行后调用一次 (begin 为执行开始时间,
-// 观察者自行计算耗时/开 span; 不改变执行流, panic 不影响执行结果)。
+// LogFunc is the SQL execution log callback: it runs once after every
+// execution. begin is the start time, so observers compute the duration or open
+// a span themselves. It does not change the execution flow, and a panic raised
+// inside it does not affect the result.
 type LogFunc func(ctx context.Context, begin time.Time, query string, args []any, err error)
 
 // execFunc 实际执行函数 (内部): 调用底层 sqlx/database 完成查询。
@@ -79,26 +89,36 @@ func AnsiQuoter(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`)
 
 // Pager generates the row-limiting clause appended by FetchPage.
 //
-// 入参是两个占位符 token (如 "#{1}", "#{2}"), pager 决定它们在子句中的位置;
-// FetchPage 始终按 (limit=size, offset) 的语义顺序传参, 因此 pager 可以自由
-// 调换两个 token 的位置 (方言差异), 而不影响调用方。
+// limit and offset are two placeholder tokens (e.g. "#{1}", "#{2}") whose
+// positions in the clause the pager decides. FetchPage always passes arguments
+// in the semantic order (limit=size, offset), so a pager is free to swap the two
+// tokens to match its dialect without affecting the caller.
 type Pager func(limit, offset string) string
 
-// LimitOffsetPager generates "LIMIT n OFFSET m"
-// (mysql/sqlite 系; NewFromSqlx 对这两族 driver 自动选用)。
+// LimitOffsetPager generates "LIMIT n OFFSET m" (the mysql/sqlite family;
+// NewFromSqlx selects it automatically for those drivers).
 func LimitOffsetPager(limit, offset string) string {
 	return "LIMIT " + limit + " OFFSET " + offset
 }
 
 // OffsetFetchPager generates "OFFSET m ROWS FETCH NEXT n ROWS ONLY"
-// (SQL:2008 标准, 默认: PostgreSQL / SQL Server 2012+ / Oracle 12c+ /
-// DB2 11.1+ 均支持)。
-// 注意: SQL Server/Oracle/DB2 强制要求 ORDER BY —— 查询必须带 ${order:...} 槽
-// 或裸 ORDER BY。
+// (SQL:2008 standard; the default, supported by PostgreSQL / SQL Server 2012+ /
+// Oracle 12c+ / DB2 11.1+).
+//
+// Note: SQL Server/Oracle/DB2 require ORDER BY — the query must carry the
+// ${order:...} slot or a bare ORDER BY.
 func OffsetFetchPager(limit, offset string) string {
 	return "OFFSET " + offset + " ROWS FETCH NEXT " + limit + " ROWS ONLY"
 }
 
+// Node is a SQL fragment together with its own positional arguments, as
+// returned by Expr. It makes "arguments as subtrees" possible: a Node passed
+// in an argument position is inlined into the SQL instead of being bound as a
+// placeholder, and a Node stored in a struct field collapses to a single
+// column value.
+//
+// Argument numbering inside Text restarts at #{1}, independently of the
+// fragment the Node is inlined into.
 type Node struct {
 	Text string
 	Args []any
@@ -172,8 +192,12 @@ func Open(driver, dsn string) (*SQL, error) {
 	return NewFromSqlx(db), nil
 }
 
+// Pool returns the *sqlx.DB this builder was created from.
 func (d *SQL) Pool() *sqlx.DB { return d.pool }
 
+// Close closes the underlying connection pool. Builders created with
+// NewFromSqlx share the caller's *sqlx.DB, so closing them also closes that
+// shared pool.
 func (d *SQL) Close() error {
 	if d.pool != nil {
 		return d.pool.Close()
@@ -223,8 +247,8 @@ func (d *SQL) Formatter(formatter Formatter) *SQL {
 	return clone
 }
 
-// Pager returns a new builder with the given row-limiting clause renderer
-// (FetchPage 追加的分页子句模板, 覆盖 driverName 自动探测)。
+// Pager returns a new builder using the given renderer for the row-limiting
+// clause appended by FetchPage, overriding the driverName auto-detection.
 func (d *SQL) Pager(pager Pager) *SQL {
 	clone := d.copy()
 	clone.pager = pager
@@ -246,7 +270,8 @@ func (d *SQL) Unsafe() *SQL {
 	return clone
 }
 
-// SetLogger 设置执行日志回调 (nil 关闭)。copy-on-write。
+// SetLogger sets the execution log callback (nil disables logging).
+// Copy-on-write: the receiver is not modified.
 func (d *SQL) SetLogger(fn LogFunc) *SQL {
 	clone := d.copy()
 	clone.logger = fn
@@ -295,6 +320,9 @@ func (d *SQL) Var(key string, query string, args ...any) *SQL {
 	return clone
 }
 
+// Vars registers several named variables at once for ${key} expansion,
+// typically the map returned by Dao.Vars. Variables are merged into the
+// existing set rather than replacing it, and the receiver is not modified.
 func (d *SQL) Vars(vars map[string]Node) *SQL {
 	clone := d.copy()
 	if clone.err != nil {
@@ -438,11 +466,13 @@ func (d *SQL) FetchMaps() ([]map[string]any, error) {
 }
 
 // FetchOne scans a single row and returns a pointer to it.
-// 严格 0..1: 无行 → (nil, nil); 多于一行 → 报错 (多取一行检测,
-// 抓住漏写 LIMIT 1 的 bug)。需要“随便取一行”时在 SQL 里显式写 LIMIT 1。
+// Strictly 0..1: no row → (nil, nil); more than one row → an error (it fetches
+// one extra row, catching a missing LIMIT 1). When "any row will do", write
+// LIMIT 1 explicitly in the SQL.
 //
-// 约定: T 传值类型 (FetchOne[User]() → *User, 指针形态由返回值天然获得)。
-// 传指针类型会得到 **T (双指针陷阱), 不要写 FetchOne[*User]()。
+// T is meant to be a value type (FetchOne[User]() returns *User; the pointer
+// comes from the return value). Passing a pointer type yields **T, so do not
+// write FetchOne[*User]().
 func (d *SQL) FetchOne[T any]() (*T, error) {
 	rows, err := d.FetchRows()
 	if err != nil {
@@ -471,8 +501,9 @@ func fetchOneRows[T any](rows *sqlx.Rows) (*T, error) {
 }
 
 // Iter returns a lazy iterator over the rows (struct/basic types, sqlx
-// mapping). 惰性: 查询在 for-range 开始时才执行; break 提前退出会正确释放
-// 连接。每行需判 err (iter.Seq2[T, error] 的固有形态)。
+// mapping). Lazy: the query runs when the for-range starts, and an early break
+// still releases the connection. Each row needs an err check (inherent to
+// iter.Seq2[T, error]).
 //
 //	for u, err := range q.Iter[User]() {
 //	    if err != nil {
@@ -562,8 +593,8 @@ func isScannableForScan(t reflect.Type) bool {
 }
 
 // FetchOneMap scans a single row into a map — for queries whose columns are
-// not known at compile time. 与 FetchOne 同契约: 严格 0..1, 多于一行报错;
-// 无行 → (nil, nil)。
+// not known at compile time. Same contract as FetchOne: strictly 0..1, more
+// than one row is an error; no row → (nil, nil).
 func (d *SQL) FetchOneMap() (map[string]any, error) {
 	rows, err := d.FetchRows()
 	if err != nil {
@@ -595,8 +626,8 @@ func (d *SQL) Exec() (sql.Result, error) {
 	return result.(sql.Result), nil
 }
 
-// FetchRows returns a raw *sqlx.Rows cursor (查询立即执行, 适合流式场景;
-// 惰性流式请用 Iter)。
+// FetchRows returns a raw *sqlx.Rows cursor (the query executes immediately,
+// which suits streaming scenarios; for lazy streaming use Iter).
 func (d *SQL) FetchRows() (*sqlx.Rows, error) {
 	result, err := d.execute(func(ctx context.Context, query string, args []any) (any, error) {
 		return d.executor.QueryxContext(ctx, query, args...)

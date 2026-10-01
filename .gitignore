@@ -1,2 +1,7 @@
 /.idea/
 .DS_Store
+
+# coverage artifacts
+coverage.out
+coverage.txt
+coverage.html

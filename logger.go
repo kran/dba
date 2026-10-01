@@ -10,9 +10,10 @@ import (
 	"time"
 )
 
-// NewLogger 默认执行日志回调 (基于 slog): 慢查询 Warn / 错误 Error / 常规 Debug。
-// Set cleanSpec to true to fold whitespace for single-line display.
-// SQL 语法 (注释/方言) 原样保留 —— dba 不解释 SQL。
+// NewLogger is the default execution log callback, based on slog: slow queries
+// are logged at Warn, errors at Error, and everything else at Debug.
+// Set doClean to true to fold whitespace for single-line display.
+// SQL syntax (comments/dialect) is preserved as-is — dba does not interpret SQL.
 func NewLogger(logger *slog.Logger, slowThreshold time.Duration, doClean bool) LogFunc {
 	if logger == nil {
 		logger = slog.Default()

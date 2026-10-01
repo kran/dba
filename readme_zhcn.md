@@ -1,5 +1,11 @@
 # dba
 
+[![Go Reference](https://pkg.go.dev/badge/github.com/kran/dba.svg)](https://pkg.go.dev/github.com/kran/dba)
+[![CI](https://github.com/kran/dba/actions/workflows/ci.yml/badge.svg)](https://github.com/kran/dba/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/kran/dba/graph/badge.svg)](https://codecov.io/gh/kran/dba)
+[![Go Report Card](https://goreportcard.com/badge/github.com/kran/dba)](https://goreportcard.com/report/github.com/kran/dba)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+
 一个尊重 SQL 的 Go 查询构建库。
 
 dba 不把 SQL 翻译成方法调用,也不把它藏进对象模型——SQL 由你来写,dba 只负责其余的体力活:动态条件拼接、参数编号与方言占位符、片段复用、struct/map 到 INSERT/UPDATE 的映射,以及分页这类高频协作模式。它位于 sqlx(扫描增强)与 squirrel(AST 式 builder)之间的空档,思想上接近 MyBatis 的动态 SQL,但用不可变链式 API 取代 XML。

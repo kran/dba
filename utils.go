@@ -46,7 +46,8 @@ func GroupBy[T any, K comparable](slice []T, fn func(T) K) map[K][]T {
 }
 
 // FetchIndexed fetches all rows and indexes them into a map keyed by
-// key(v) — 查询版 IndexBy。重复键报错 (与 IndexBy 一致)。
+// key(v) — the query-side IndexBy. Duplicate keys are an error (same as
+// IndexBy).
 func (d *SQL) FetchIndexed[K comparable, V any](key func(V) K) (map[K]V, error) {
 	list, err := d.FetchList[V]()
 	if err != nil {
@@ -56,7 +57,8 @@ func (d *SQL) FetchIndexed[K comparable, V any](key func(V) K) (map[K]V, error) 
 }
 
 // FetchGrouped fetches all rows and groups them into a map keyed by
-// key(v) — 查询版 GroupBy。每个键对应一个值切片 (保持查询顺序)。
+// key(v) — the query-side GroupBy. Each key maps to a slice of values, in query
+// order.
 func (d *SQL) FetchGrouped[K comparable, V any](key func(V) K) (map[K][]V, error) {
 	list, err := d.FetchList[V]()
 	if err != nil {
@@ -73,15 +75,19 @@ func (d *SQL) FetchGrouped[K comparable, V any](key func(V) K) (map[K][]V, error
 // reuses the same template).
 //
 // ORDER BY must live in the ${order:...} slot: the count query clears it with
-// Var(O, "") — 严格方言 (PG/mssql) 下聚合查询带 ORDER BY 源列是硬错误,
-// 且 SQL Server 的 OFFSET...FETCH 强制数据查询带 ORDER BY, 两者只能靠
-// ${order} 槽同时满足。Example:
+// Var(O, ""). Under strict dialects (PG/mssql) an aggregate query carrying the
+// ORDER BY source column is a hard error, while SQL Server's OFFSET...FETCH
+// forces the data query to carry ORDER BY — only the ${order} slot satisfies
+// both at once. Example:
 //
 //	q.Add("SELECT ... WHERE x ${order:ORDER BY id DESC}") // then q.FetchPage[User](1, 20)
 //
-// 分页子句默认 SQL:2008 标准 (OFFSET...FETCH), mysql/sqlite 系自动切
-// LIMIT/OFFSET, 可用 Pager() 覆盖; SQL Server/Oracle/DB2 系强制 ORDER BY。
-// page/size 必须 >= 1, 否则报错 (不静默钳制, 尽早暴露调用方的参数 bug)。
+// The row-limiting clause defaults to the SQL:2008 standard (OFFSET...FETCH);
+// the mysql/sqlite family switches to LIMIT/OFFSET automatically, and Pager()
+// overrides either. The SQL Server/Oracle/DB2 family requires ORDER BY.
+// page/size must be >= 1, otherwise an error is returned (no silent clamping —
+// the caller's parameter bug surfaces early).
+// The total==0 case skips the data query entirely.
 // The total==0 case skips the data query entirely.
 func (d *SQL) FetchPage[T any](page, size int) ([]T, int64, error) {
 	if page < 1 || size < 1 {

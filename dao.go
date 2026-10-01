@@ -46,14 +46,17 @@ func (d *Dao[T]) copy() *Dao[T] {
 	}
 }
 
-// Vars 生成表别名引用变量 (表名/主键在 DAO 一处维护):
+// Vars generates the table alias reference variables (table name and primary
+// key are maintained in one place, the Dao):
 //
-//	${u.as}  → ` + "`users` AS `u`" + `   (FROM/JOIN 表声明)
-//	${u}     → ` + "`u`" + `              (别名引用: ${u}.name / ${u}.*)
-//	${u.pk}  → ` + "`u`.`id`" + `          (主键引用: 主键列名 DAO.PK 维护)
+//	${u.as}  → `users` AS `u`   (FROM/JOIN table declaration)
+//	${u}     → `u`              (alias reference: ${u}.name / ${u}.*)
+//	${u.pk}  → `u`.`id`         (primary key reference, kept by Dao.PK)
 //
-// 列引用不生成 (列名裸写: `${u}.email`), 列集不属于 DAO 的维护职责。
-// 无 alias (单表场景) 返回 nil, 表名裸写即可。
+// Column references are not generated (write them bare: ${u}.email) — the
+// column set is not part of the Dao's maintenance duty.
+// Without an alias (single-table case) it returns nil; just write the table
+// name bare.
 func (d *Dao[T]) Vars(alias string) map[string]Node {
 	if alias == "" {
 		return nil
@@ -191,17 +194,21 @@ func (d *Dao[T]) Delete(where string, args ...any) (int64, error) {
 }
 
 // FetchByPK fetches a single record by primary key.
-// 主键唯一, 内部走严格 FetchOne (>1 行即数据异常, 会报错)。
-// 未找到时返回 (nil, nil) —— “无结果”是正常业务结果而非错误
-// (不返回 sql.ErrNoRows); 调用方必须先判 nil 再解引用。
+// The primary key is unique, so this goes through the strict FetchOne (more
+// than one row means corrupt data and is reported as an error).
+// Returns (nil, nil) when nothing is found — "no result" is a normal business
+// outcome rather than an error (sql.ErrNoRows is not returned); callers must
+// check for nil before dereferencing.
 func (d *Dao[T]) FetchByPK(id any) (*T, error) {
 	return d.q.Add("SELECT * FROM "+d.quotedTbl+" WHERE "+d.quotedPK+" = #{1}", id).FetchOne[T]()
 }
 
-// FetchOne fetches a single record by condition (严格 0..1: 多于一行报错)。
-// 未找到时返回 (nil, nil) —— “无结果”是正常业务结果而非错误
-// (不返回 sql.ErrNoRows); 调用方必须先判 nil 再解引用。
-// 条件不保证唯一时请用 FetchList。
+// FetchOne fetches a single record by condition (strictly 0..1: more than one
+// row is an error).
+// Returns (nil, nil) when nothing is found — "no result" is a normal business
+// outcome rather than an error (sql.ErrNoRows is not returned); callers must
+// check for nil before dereferencing.
+// Use FetchList when the condition is not guaranteed to be unique.
 func (d *Dao[T]) FetchOne(where string, args ...any) (*T, error) {
 	return d.q.Add("SELECT * FROM "+d.quotedTbl+" WHERE "+where, args...).FetchOne[T]()
 }

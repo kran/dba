@@ -11,27 +11,33 @@ import (
 	"github.com/jmoiron/sqlx/reflectx"
 )
 
-// RenderCtx 渲染上下文: 管道与宏的渲染出口。
+// RenderCtx is the rendering context: the output port for pipes and macros.
 type RenderCtx interface {
-	// Bind 绑定一个值: Node 内联渲染 (参数即子树), 其他值写占位符并收集参数。
-	// "参数即子树"不变式的唯一实现点 —— 管道一律经 Bind 处理参数值。
+	// Bind binds a value: a Node is rendered inline (arguments as subtrees),
+	// any other value writes a placeholder and collects the argument.
+	// This is the single implementation point of the "arguments as subtrees"
+	// invariant — pipes always route argument values through Bind.
 	Bind(v any) error
-	// Render 内联渲染一个 Node 子片段 (递归, 用该 Node 自己的 Args)。
+	// Render renders a Node sub-fragment inline, recursively, using that
+	// Node's own Args.
 	Render(n Node) error
-	// WriteString 写入原始 SQL 文本。
+	// WriteString writes raw SQL text.
 	WriteString(s string)
-	// QuoteIdent 写入方言 quoting 的标识符。
+	// QuoteIdent writes a dialect-quoted identifier.
 	QuoteIdent(s string)
-	// Resolve 把宏内容作为参数 key 解析 (位置/命名); 管道按需调用。
+	// Resolve resolves macro content as an argument key (positional or named);
+	// pipes call it as needed.
 	Resolve(key string) (any, error)
 }
 
-// Pipe 管道: 宏内容的解读者。
+// Pipe is a pipe: the interpreter of macro content.
 //
-// 管道收到宏内容的字面量 (如 #{1|pipe} 的 "1"、@{users} 的 "users"),
-// 由管道自行决定: 字面量直接用 (ident), 或经 ctx.Resolve 取参数 (bind/raw/expand)。
-// 用户管道可自由选择 — 这是管道的灵活性所在。
-// 内置: bind/expand/raw/quote/literalquote; 用户通过 RegisterPipe 注册。
+// A pipe receives the literal macro content (e.g. "1" for #{1|pipe}, "users"
+// for @{users}) and decides what to do with it: use the literal as-is (ident),
+// or turn it into an argument via ctx.Resolve (bind/raw/expand). User pipes are
+// free to choose — that freedom is the whole point.
+// Built-ins: bind/expand/raw/quote/literalquote; register your own with
+// RegisterPipe.
 type Pipe func(ctx RenderCtx, content string) error
 
 // ── 内置管道 ─────────────────────────────────────────────
@@ -133,14 +139,14 @@ var defaultMacros = map[byte]string{
 
 // ── 注册 API (copy-on-write, 无并发问题) ─────────────────
 
-// RegisterPipe 注册自定义管道, 返回新 builder:
+// RegisterPipe registers a custom pipe and returns a new builder:
 //
 //	q := db.RegisterPipe("upper", func(ctx RenderCtx, content string) error {
 //		v, err := ctx.Resolve(content)
 //		if err != nil {
 //			return err
 //		}
-//		return ctx.Bind(strings.ToUpper(fmt.Sprint(v))) // Bind: Node 内联, 普通值占位符
+//		return ctx.Bind(strings.ToUpper(fmt.Sprint(v))) // Bind: Node inlines, plain values become placeholders
 //	})
 //	q.Add("WHERE name = #{1|upper}", "bob") → $1 = "BOB"
 func (d *SQL) RegisterPipe(name string, fn Pipe) *SQL {
@@ -154,12 +160,15 @@ func (d *SQL) RegisterPipe(name string, fn Pipe) *SQL {
 	return clone
 }
 
-// RegisterMacro 注册宏别名 (前缀 → 管道名), 返回新 builder:
+// RegisterMacro registers a macro alias (prefix → pipe name) and returns a new
+// builder:
 //
 //	q := db.RegisterMacro('^', "upper")
-//	q.Add("WHERE name = ^{1}", "bob") → 等价 #{1|upper}
+//	q.Add("WHERE name = ^{1}", "bob") → equivalent to #{1|upper}
 //
-// '#'/'$' 为保留前缀不可注册; 管道名允许指向尚未注册的管道 (渲染时报错)。
+// '#' and '$' are reserved prefixes and cannot be registered; the pipe name may
+// point at a pipe that is not registered yet (the error surfaces at render
+// time).
 func (d *SQL) RegisterMacro(prefix byte, pipe string) *SQL {
 	clone := d.copy()
 	clone.macros = maps.Clone(d.macros)
@@ -184,7 +193,8 @@ type buildRenderCtx struct {
 	depth int             // 递归深度 (防循环/栈溢出)
 }
 
-// Bind 实现 RenderCtx: Node 内联, 其他值写占位符。
+// Bind implements RenderCtx: a Node is inlined, any other value writes a
+// placeholder.
 func (w *buildRenderCtx) Bind(v any) error {
 	switch n := v.(type) {
 	case Node:
@@ -200,7 +210,7 @@ func (w *buildRenderCtx) Bind(v any) error {
 	return nil
 }
 
-// Render 实现 RenderCtx: 内联渲染 Node 子树。
+// Render implements RenderCtx: renders a Node subtree inline.
 func (w *buildRenderCtx) Render(n Node) error {
 	if n.Text == "" && len(n.Args) == 0 {
 		return errors.New("dba: empty Node fragment")
