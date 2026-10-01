@@ -5,6 +5,7 @@
 [![codecov](https://codecov.io/gh/kran/dba/graph/badge.svg)](https://codecov.io/gh/kran/dba)
 [![Go Report Card](https://goreportcard.com/badge/github.com/kran/dba)](https://goreportcard.com/report/github.com/kran/dba)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![Mentioned in Awesome Go](https://awesome.re/mentioned-badge.svg)](https://github.com/avelino/awesome-go)
 
 一个尊重 SQL 的 Go 查询构建库。
 
