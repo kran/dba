@@ -58,7 +58,7 @@ func TestCov_DAORawSelectPage(t *testing.T) {
 	db.Exec("CREATE TABLE cov_users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)")
 	db.Exec("INSERT INTO cov_users (name) VALUES ('a'), ('b'), ('c')")
 
-	dao := dba.NewDao[covUser](q, "cov_users")
+	dao := dba.NewDao[covUser, int64](q, "cov_users")
 	// RawSelect
 	if _, _, err := dao.RawSelect("1=1").ToSQL(); err != nil {
 		t.Fatal(err)
@@ -81,7 +81,7 @@ func TestCov_DAOBatch(t *testing.T) {
 	q, db := newQ(t)
 	db.Exec("CREATE TABLE cov_batch (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)")
 
-	dao := dba.NewDao[covIns](q, "cov_batch")
+	dao := dba.NewDao[covIns, int64](q, "cov_batch")
 	// RawBatch
 	if _, _, err := dao.RawBatch([]covIns{{Name: "x"}, {Name: "y"}}).ToSQL(); err != nil {
 		t.Fatal(err)
@@ -112,7 +112,7 @@ func (h *covHookErr) BeforeCreate() error {
 
 func TestCov_DAOBatchHookError(t *testing.T) {
 	q, _ := newQ(t)
-	dao := dba.NewDao[covHookErr](q, "cov_bad")
+	dao := dba.NewDao[covHookErr, int64](q, "cov_bad")
 	b := dao.RawBatch([]covHookErr{{Name: "x"}})
 	if _, _, err := b.ToSQL(); err == nil {
 		t.Fatal("hook error should propagate")
@@ -126,7 +126,7 @@ func TestCov_DAOBatchHookError(t *testing.T) {
 func TestCov_DAOWithCtxTable(t *testing.T) {
 	q, db := newQ(t)
 	db.Exec("CREATE TABLE cov_ctx (id INTEGER PRIMARY KEY)")
-	dao := dba.NewDao[covUser](q, "cov_ctx")
+	dao := dba.NewDao[covUser, int64](q, "cov_ctx")
 	dao2 := dao.WithCtx(t.Context()).Table("cov_ctx")
 	if _, err := dao2.FetchByPK(1); err != nil {
 		t.Fatal(err) // 不存在 → (零值, false, nil) 不报错

@@ -300,8 +300,9 @@ The callback fires after every execution; it never alters the execution flow.
 
 ## Dao: generic single-table helper
 
-`Dao[T]` collects "the usual operations for one table" in one place; table
-name and primary key are maintained at a single point:
+`Dao[T, PK]` collects "the usual operations for one table" in one place:
+`T` is the row struct, `PK` is the primary key type; table name and primary
+key column are maintained at a single point:
 
 ```go
 type User struct {
@@ -317,9 +318,9 @@ func (u *User) BeforeCreate() error {
     return nil
 }
 
-userDao := dba.NewDao[User](db, "users")          // default pk id, override with .PK("uid")
+userDao := dba.NewDao[User, int64](db, "users")   // default pk id, override with .PK("uid")
 
-id, err := userDao.Create(&u)                      // returns auto-increment/RETURNING pk
+id, err := userDao.Create(&u)                      // returns pk (RETURNING, or LastInsertId on MySQL)
 u, err  := userDao.FetchByPK(42)                  // not found → (nil, nil); check nil first
 u, err  := userDao.FetchOne("email = #{1}", email) // strict 0..1, errors on multiple rows
 list, err := userDao.FetchList("deleted = 0")
@@ -331,6 +332,15 @@ n, err  := userDao.Batch(users)                    // bulk insert, returns affec
 ```
 
 Design points:
+
+**Create returns the primary key.** On PostgreSQL/SQLite it uses
+`RETURNING <pk>` — one round trip, the value is what the database stored
+(generated, supplied, or trigger-rewritten). On MySQL 8 (no `RETURNING`) it
+uses `LastInsertId`; when data already carries a non-zero key, that value is
+returned instead, because MySQL's `LastInsertId` is meaningless for explicit
+keys. If neither yields a key, `Create` errors rather than returning 0.
+An INSERT that returns no row (`RETURNING` swallowed by a trigger) yields
+`sql.ErrNoRows`.
 
 **Not found is not an error.** `FetchOne`/`FetchByPK` return `(nil, nil)`
 when nothing matches — not `sql.ErrNoRows`. "No row" is a normal business

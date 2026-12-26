@@ -237,7 +237,7 @@ db = db.SetLogger(func(ctx context.Context, begin time.Time, query string, args 
 
 ## Dao:泛型单表助手
 
-`Dao[T]` 把"一张表的常规操作"收拢到一处,表名与主键单点维护:
+`Dao[T, PK]` 把"一张表的常规操作"收拢到一处:`T` 是行结构体,`PK` 是主键类型;表名与主键列名单点维护:
 
 ```go
 type User struct {
@@ -253,9 +253,9 @@ func (u *User) BeforeCreate() error {
     return nil
 }
 
-userDao := dba.NewDao[User](db, "users")          // 默认主键 id, 可 .PK("uid") 覆盖
+userDao := dba.NewDao[User, int64](db, "users")   // 默认主键 id, 可 .PK("uid") 覆盖
 
-id, err := userDao.Create(&u)                      // 返回自增/RETURNING 主键
+id, err := userDao.Create(&u)                      // 返回主键（PG/SQLite 走 RETURNING，MySQL 走 LastInsertId）
 u, err  := userDao.FetchByPK(42)                  // 未找到 (nil,nil), 先判 nil
 u, err  := userDao.FetchOne("email = #{1}", email) // 严格 0..1, 多于一行报错
 list, err := userDao.FetchList("deleted = 0")
@@ -267,6 +267,8 @@ n, err  := userDao.Batch(users)                    // 批量插入, 返回影响
 ```
 
 设计要点:
+
+**Create 返回主键。** PostgreSQL/SQLite 用 `RETURNING <pk>`,一次往返,值是数据库实际落下的(自增、入参、触发器改写都算)。MySQL 8 没有 `RETURNING`,走 `LastInsertId`;若入参里已带了非零主键,直接返回该值(MySQL 对显式主键的 `LastInsertId` 无意义)。两者都拿不到就报错,不返回静默的 0。`RETURNING` 被触发器吞掉(无行返回)时得到 `sql.ErrNoRows`。
 
 **未找到不是错误。** `FetchOne`/`FetchByPK` 无结果返回 `(nil, nil)` 而非 `sql.ErrNoRows`——"没查到"是正常业务结果,调用方判 nil 即可,不必到处 `errors.Is`。`FetchOne` 是严格 0..1(多于一行报错,主键查询因此自检数据完整性);条件不保证唯一时用 `FetchList`。
 

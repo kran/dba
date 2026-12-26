@@ -13,7 +13,7 @@ type Item struct {
 	Val  int    `db:"val"`
 }
 
-func setupDao(t *testing.T) (*dba.Dao[Item], *dba.SQL) {
+func setupDao(t *testing.T) (*dba.Dao[Item, int], *dba.SQL) {
 	t.Helper()
 	q, db := newQ(t)
 	_, err := db.Exec(`CREATE TABLE items (
@@ -24,7 +24,7 @@ func setupDao(t *testing.T) (*dba.Dao[Item], *dba.SQL) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return dba.NewDao[Item](q, "items"), q
+	return dba.NewDao[Item, int](q, "items"), q
 }
 
 func TestDao_Create(t *testing.T) {
@@ -266,8 +266,8 @@ func TestDao_CrossDao_Transaction(t *testing.T) {
 		Product string `db:"product"`
 	}
 
-	userDao := dba.NewDao[User2](q, "users2")
-	orderDao := dba.NewDao[Order2](q, "orders2")
+	userDao := dba.NewDao[User2, int](q, "users2")
+	orderDao := dba.NewDao[Order2, int](q, "orders2")
 
 	err := q.Transaction(func(tx *dba.SQL) error {
 		userID, err := userDao.WithTx(tx).Create(User2{Name: "alice"})
@@ -298,11 +298,19 @@ func TestDao_CustomPrimaryKey(t *testing.T) {
 		Val string `db:"val"`
 	}
 
-	dao := dba.NewDao[Config](q, "configs").PK("key")
+	dao := dba.NewDao[Config, string](q, "configs").PK("key")
 
-	// CustomPK 非 int64，用 RawCreate 代替
-	dao.RawCreate(Config{Key: "theme", Val: "dark"}).Exec()
-	dao.RawCreate(Config{Key: "lang", Val: "zh"}).Exec()
+	// 自定义 TEXT 主键：Create 直接返回 string 主键（RETURNING）
+	key, err := dao.Create(Config{Key: "theme", Val: "dark"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if key != "theme" {
+		t.Errorf("expected key %q, got %q", "theme", key)
+	}
+	if _, err := dao.Create(Config{Key: "lang", Val: "zh"}); err != nil {
+		t.Fatal(err)
+	}
 
 	cfg, err := dao.FetchByPK("theme")
 	if err != nil {
@@ -352,7 +360,7 @@ func (h *HookItem) BeforeUpdate() error {
 	return nil
 }
 
-func setupHookDao(t *testing.T) *dba.Dao[HookItem] {
+func setupHookDao(t *testing.T) *dba.Dao[HookItem, int] {
 	t.Helper()
 	q, db := newQ(t)
 	_, err := db.Exec(`CREATE TABLE hook_items (
@@ -363,7 +371,7 @@ func setupHookDao(t *testing.T) *dba.Dao[HookItem] {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return dba.NewDao[HookItem](q, "hook_items")
+	return dba.NewDao[HookItem, int](q, "hook_items")
 }
 
 func TestDao_Hook_OnCreate_ModifiesField(t *testing.T) {
@@ -444,7 +452,7 @@ func TestDao_Hook_CreateRaw_ModifiesField(t *testing.T) {
 		t.Fatal(err)
 	}
 	id, _ := result.LastInsertId()
-	item, _ := dao.FetchByPK(id)
+	item, _ := dao.FetchByPK(int(id))
 	if item.Name != "hook_raw" {
 		t.Errorf("expected hook_raw, got %q", item.Name)
 	}

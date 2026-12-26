@@ -12,7 +12,7 @@ func TestDaoVars(t *testing.T) {
 		Name string `db:"name"`
 	}
 	q := dba.NewFromSqlx(newDB(t)).Quoter(dba.MySQLQuoter).Formatter(dba.QmarkFormat)
-	dao := dba.NewDao[user](q, "users")
+	dao := dba.NewDao[user, int](q, "users")
 
 	m := dao.Vars("u")
 	// key 集合: u.as / u / u.pk, 无列引用
@@ -44,7 +44,7 @@ func TestDaoVars_NoAlias(t *testing.T) {
 		ID int `db:"id"`
 	}
 	q := dba.NewFromSqlx(newDB(t)).Quoter(dba.MySQLQuoter).Formatter(dba.QmarkFormat)
-	dao := dba.NewDao[user](q, "users")
+	dao := dba.NewDao[user, int](q, "users")
 	// 无 alias: Vars 返回 nil, 表名裸写
 	if m := dao.Vars(""); m != nil {
 		t.Fatalf("Vars without alias should be nil, got %v", m)
@@ -56,7 +56,7 @@ func TestDaoVars_CustomPK(t *testing.T) {
 		ID int `db:"id"`
 	}
 	q := dba.NewFromSqlx(newDB(t)).Quoter(dba.MySQLQuoter).Formatter(dba.QmarkFormat)
-	dao := dba.NewDao[customer](q, "customers").PK("customer_id")
+	dao := dba.NewDao[customer, int](q, "customers").PK("customer_id")
 	m := dao.Vars("c")
 	sql, _, err := q.Vars(m).Add("SELECT ${c.pk} FROM ${c.as}").ToSQL()
 	if err != nil {
@@ -76,8 +76,8 @@ func TestDaoVarsJoin(t *testing.T) {
 		UserID int `db:"user_id"`
 	}
 	q := dba.NewFromSqlx(newDB(t)).Quoter(dba.MySQLQuoter).Formatter(dba.QmarkFormat)
-	q = q.Vars(dba.NewDao[user](q, "users").Vars("u"))
-	q = q.Vars(dba.NewDao[profile](q, "user_profiles").Vars("p"))
+	q = q.Vars(dba.NewDao[user, int](q, "users").Vars("u"))
+	q = q.Vars(dba.NewDao[profile, int](q, "user_profiles").Vars("p"))
 
 	sql, args, err := q.Add("SELECT ${u}.*, ${p}.email FROM ${u.as} LEFT JOIN ${p.as} ON ${p}.user_id = ${u.pk} WHERE ${u}.name LIKE #{1}", "%t%").ToSQL()
 	if err != nil {
